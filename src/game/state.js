@@ -1,4 +1,4 @@
-import { HINT_THRESHOLDS, MAX_GUESSES, POKEMON_COUNT } from '../config.js';
+import { HARD_MAX_GUESSES, HINT_THRESHOLDS, MAX_GUESSES, POKEMON_COUNT } from '../config.js';
 import { getDailyPokemonId } from './daily.js';
 
 /**
@@ -14,6 +14,10 @@ import { getDailyPokemonId } from './daily.js';
  * @property {number[]} guesses       Guessed Pokédex ids, oldest first.
  * @property {GameStatus} status
  * @property {HintId[]} hintsUsed     Hints revealed, in the order they were used.
+ * @property {boolean} hard           Hard mode: fewer daily guesses and no hints. Fixed once the game has a guess.
+ *
+ * @typedef {object} Settings
+ * @property {boolean} hard           Hard mode for new daily games.
  *
  * @typedef {'finished'|'invalid'|'duplicate'} GuessError
  * @typedef {{ ok: true, game: Game } | { ok: false, error: GuessError, game: Game }} GuessResult
@@ -30,22 +34,28 @@ const isValidId = (id) => Number.isInteger(id) && id >= 1 && id <= POKEMON_COUNT
  * @returns {number}
  */
 export function getMaxGuesses(game) {
-  return game.mode === 'daily' ? MAX_GUESSES : Infinity;
+  return maxGuessesFor(game.mode, game.hard);
 }
 
-function deriveStatus(mode, targetId, guesses) {
-  if (guesses.includes(targetId)) return 'won';
-  if (mode === 'daily' && guesses.length >= MAX_GUESSES) return 'lost';
+function maxGuessesFor(mode, hard) {
+  if (mode !== 'daily') return Infinity;
+  return hard ? HARD_MAX_GUESSES : MAX_GUESSES;
+}
+
+function deriveStatus(game, guesses) {
+  if (guesses.includes(game.targetId)) return 'won';
+  if (guesses.length >= getMaxGuesses(game)) return 'lost';
   return 'playing';
 }
 
 /**
  * New daily game for a day number.
  * @param {number} day
+ * @param {{ hard?: boolean }} [options]
  * @returns {Game}
  */
-export function createDailyGame(day) {
-  return { mode: 'daily', day, targetId: getDailyPokemonId(day), guesses: [], status: 'playing', hintsUsed: [] };
+export function createDailyGame(day, { hard = false } = {}) {
+  return { mode: 'daily', day, targetId: getDailyPokemonId(day), guesses: [], status: 'playing', hintsUsed: [], hard: hard === true };
 }
 
 /**
@@ -59,17 +69,17 @@ export function createPracticeGame({ excludeId = null, random = Math.random } = 
   do {
     targetId = 1 + Math.floor(random() * POKEMON_COUNT);
   } while (targetId === excludeId);
-  return { mode: 'practice', day: null, targetId, guesses: [], status: 'playing', hintsUsed: [] };
+  return { mode: 'practice', day: null, targetId, guesses: [], status: 'playing', hintsUsed: [], hard: false };
 }
 
 /**
  * Sanitize saved guesses: valid ids, no duplicates, nothing after the winning guess, capped in daily.
  */
-function sanitizeGuesses(mode, targetId, saved) {
+function sanitizeGuesses(maxGuesses, targetId, saved) {
   const guesses = [];
   for (const id of Array.isArray(saved) ? saved : []) {
     if (!isValidId(id) || guesses.includes(id)) continue;
-    if (mode === 'daily' && guesses.length >= MAX_GUESSES) break;
+    if (guesses.length >= maxGuesses) break;
     guesses.push(id);
     if (id === targetId) break;
   }
@@ -84,19 +94,24 @@ function sanitizeHints(saved) {
  * Restore today's daily game from saved data, or start a fresh one when the saved
  * game is missing, malformed or from another day. The target is always recomputed
  * from the day number and the status from the guesses, so tampered saves can't break the game.
+ * A started game keeps the difficulty it was saved with (saves without `hard` are normal games);
+ * a game without guesses follows the current setting.
  * @param {unknown} saved  The `daily` object from storage.
  * @param {number} today   Current day number.
+ * @param {{ hard?: boolean }} [settings]  Current settings (see restoreSettings).
  * @returns {Game}
  */
-export function restoreDailyGame(saved, today) {
-  const fresh = createDailyGame(today);
+export function restoreDailyGame(saved, today, { hard = false } = {}) {
+  const fresh = createDailyGame(today, { hard });
   if (!saved || typeof saved !== 'object' || saved.day !== today) return fresh;
-  const guesses = sanitizeGuesses('daily', fresh.targetId, saved.guesses);
+  const savedHard = saved.hard === true;
+  const guesses = sanitizeGuesses(maxGuessesFor('daily', savedHard), fresh.targetId, saved.guesses);
+  if (guesses.length === 0) return fresh;
+  const game = { ...fresh, guesses, hard: savedHard };
   return {
-    ...fresh,
-    guesses,
-    status: deriveStatus('daily', fresh.targetId, guesses),
-    hintsUsed: sanitizeHints(saved.hintsUsed),
+    ...game,
+    status: deriveStatus(game, guesses),
+    hintsUsed: savedHard ? [] : sanitizeHints(saved.hintsUsed).filter((hint) => getUnlockedHints(game).includes(hint)),
   };
 }
 
@@ -110,13 +125,11 @@ export function restorePracticeGame(saved, { random = Math.random } = {}) {
   if (!saved || typeof saved !== 'object' || !isValidId(saved.targetId)) {
     return createPracticeGame({ random });
   }
-  const guesses = sanitizeGuesses('practice', saved.targetId, saved.guesses);
+  const guesses = sanitizeGuesses(Infinity, saved.targetId, saved.guesses);
+  const game = { mode: 'practice', day: null, targetId: saved.targetId, guesses, hard: false };
   return {
-    mode: 'practice',
-    day: null,
-    targetId: saved.targetId,
-    guesses,
-    status: deriveStatus('practice', saved.targetId, guesses),
+    ...game,
+    status: deriveStatus(game, guesses),
     hintsUsed: sanitizeHints(saved.hintsUsed),
   };
 }
@@ -132,7 +145,7 @@ export function applyGuess(game, guessId) {
   if (!isValidId(guessId)) return { ok: false, error: 'invalid', game };
   if (game.guesses.includes(guessId)) return { ok: false, error: 'duplicate', game };
   const guesses = [...game.guesses, guessId];
-  return { ok: true, game: { ...game, guesses, status: deriveStatus(game.mode, game.targetId, guesses) } };
+  return { ok: true, game: { ...game, guesses, status: deriveStatus(game, guesses) } };
 }
 
 /**
@@ -145,22 +158,33 @@ export function countWrongGuesses(game) {
 }
 
 /**
- * Hints currently unlocked (used or not), in unlock order.
+ * Whether the game offers hints at all (not in hard mode).
+ * @param {Game} game
+ * @returns {boolean}
+ */
+export function hintsAllowed(game) {
+  return game.hard !== true;
+}
+
+/**
+ * Hints currently unlocked (used or not), in unlock order. Always empty in hard mode.
  * @param {Game} game
  * @returns {HintId[]}
  */
 export function getUnlockedHints(game) {
+  if (!hintsAllowed(game)) return [];
   const wrong = countWrongGuesses(game);
   return HINT_IDS.filter((hint) => wrong >= HINT_THRESHOLDS[hint]);
 }
 
 /**
- * Wrong guesses still needed to unlock a hint (0 if already unlocked).
+ * Wrong guesses still needed to unlock a hint (0 if already unlocked, Infinity in hard mode).
  * @param {Game} game
  * @param {HintId} hint
  * @returns {number}
  */
 export function guessesUntilHint(game, hint) {
+  if (!hintsAllowed(game)) return Infinity;
   return Math.max(0, HINT_THRESHOLDS[hint] - countWrongGuesses(game));
 }
 
@@ -196,11 +220,42 @@ export function shouldRollOver(game, today) {
 }
 
 /**
+ * Whether the hard-mode setting may be changed now: only before the first guess of the
+ * daily or after it is finished (then it applies from the next daily).
+ * @param {Game} daily  The current daily game.
+ * @returns {boolean}
+ */
+export function canChangeHard(daily) {
+  return daily.guesses.length === 0 || isFinished(daily);
+}
+
+/**
+ * Apply a new hard-mode setting to the daily game. Only a game without guesses changes;
+ * a started or finished game keeps the difficulty it was played on.
+ * @param {Game} daily
+ * @param {boolean} hard
+ * @returns {Game}
+ */
+export function applyHardSetting(daily, hard) {
+  if (daily.mode !== 'daily' || daily.guesses.length > 0 || daily.hard === hard) return daily;
+  return { ...daily, hard, hintsUsed: [] };
+}
+
+/**
+ * Settings from storage, with defaults for missing or malformed values (older saves have none).
+ * @param {unknown} saved  The `settings` object from storage.
+ * @returns {Settings}
+ */
+export function restoreSettings(saved) {
+  return { hard: Boolean(saved && typeof saved === 'object' && saved.hard === true) };
+}
+
+/**
  * Plain JSON shape for storage (ids only).
  * @param {Game} game
- * @returns {{ day: number|null, targetId: number, guesses: number[], status: GameStatus, hintsUsed: HintId[] }}
+ * @returns {{ day: number|null, targetId: number, guesses: number[], status: GameStatus, hintsUsed: HintId[], hard: boolean }}
  */
 export function serializeGame(game) {
-  const { day, targetId, guesses, status, hintsUsed } = game;
-  return { day, targetId, guesses: [...guesses], status, hintsUsed: [...hintsUsed] };
+  const { day, targetId, guesses, status, hintsUsed, hard } = game;
+  return { day, targetId, guesses: [...guesses], status, hintsUsed: [...hintsUsed], hard: hard === true };
 }

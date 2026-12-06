@@ -48,9 +48,16 @@
   </header>
 
   <main class="app">
-    <div id="mode-switch" class="mode-switch" role="group" aria-label="Game mode">
-      <button type="button" data-mode="daily" aria-pressed="true">Daily <span data-puzzle-number></span></button>
-      <button type="button" data-mode="practice" aria-pressed="false">Practice</button>
+    <div class="mode-row">
+      <div id="mode-switch" class="mode-switch" role="group" aria-label="Game mode">
+        <button type="button" data-mode="daily" aria-pressed="true">Daily <span data-puzzle-number></span></button>
+        <button type="button" data-mode="practice" aria-pressed="false">Practice</button>
+      </div>
+      <button id="hard-toggle" class="hard-toggle" type="button" role="switch" aria-checked="false" aria-describedby="hard-toggle-note">
+        <span class="hard-toggle__track" aria-hidden="true"><span class="hard-toggle__thumb"></span></span>
+        <span class="hard-toggle__label">Hard</span>
+        <span id="hard-toggle-note" class="visually-hidden" data-hard-note></span>
+      </button>
     </div>
 
     <section class="console" aria-label="Game">
@@ -109,7 +116,8 @@
         <li><span class="chip tile--partial" aria-hidden="true">≈</span><span><strong>Close.</strong> Type is in the answer's other slot, height or weight within 25%, or Dex # within 10.</span></li>
         <li><span class="chip tile--wrong" aria-hidden="true">↑</span><span><strong>Higher / lower.</strong> The answer's value is above ↑ or below ↓ yours.</span></li>
       </ul>
-      <p>Stuck? After 4 wrong guesses you can reveal a <strong>silhouette</strong>, after 6 its <strong>category</strong>.</p>
+      <p>Stuck? After 5 wrong guesses you can reveal its <strong>category</strong>, after 7 a <strong>silhouette</strong>.</p>
+      <p><strong>Hard mode</strong> (the switch next to Practice): the daily gives you <strong>6 guesses</strong> and <strong>no hints</strong>. Change it before your first guess, or after you finish the daily (then it applies from the next one). Practice stays unlimited with hints.</p>
       <p class="muted">A new daily Pokémon appears at midnight, your local time.</p>
       <button class="btn btn--primary btn--block" type="button" data-close autofocus>Let's go!</button>
     </div>

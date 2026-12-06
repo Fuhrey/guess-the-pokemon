@@ -27,3 +27,13 @@ test('share: url omitted when empty', () => {
   assertEqual(buildShareText({ puzzleNumber: 3, rows: [row(C, C, C, C, C, C, C)], won: true }),
     'Guess the Pokémon #3 1/8\n🟩🟩🟩🟩🟩🟩🟩');
 });
+
+test('share: hard mode header shows /6 Hard and never a hint marker', () => {
+  const rows = [row(W, W, W, W, W, W, W), row(C, P, W, W, C, P, W), row(W, W, P, W, W, W, W), row(C, C, C, C, C, C, C)];
+  const win = buildShareText({ puzzleNumber: 7, rows, won: true, hard: true, maxGuesses: 6, hintsUsed: true });
+  assertEqual(win.split('\n')[0], 'Guess the Pokémon #7 4/6 Hard');
+  const lossRows = Array.from({ length: 6 }, () => row(W, W, W, W, W, W, W));
+  const loss = buildShareText({ puzzleNumber: 7, rows: lossRows, won: false, hard: true, maxGuesses: 6 });
+  assertEqual(loss.split('\n')[0], 'Guess the Pokémon #7 X/6 Hard');
+  assertEqual(loss.split('\n').length, 7);
+});

@@ -1,5 +1,4 @@
-import { MAX_GUESSES } from '../config.js';
-import { getUnlockedHints, guessesUntilHint, HINT_IDS } from '../game/state.js';
+import { getMaxGuesses, getUnlockedHints, guessesUntilHint, hintsAllowed, HINT_IDS } from '../game/state.js';
 import { el, sprite } from './dom.js';
 
 /**
@@ -14,18 +13,20 @@ export function renderMeter(root, game) {
   root.hidden = game.mode === 'practice'; // practice is unlimited; the board shows the count
   if (root.hidden) return;
   const used = game.guesses.length;
+  const max = getMaxGuesses(game);
   root.setAttribute('role', 'img');
-  root.setAttribute('aria-label', `${MAX_GUESSES - used} of ${MAX_GUESSES} guesses left`);
+  root.setAttribute('aria-label', `${max - used} of ${max} guesses left`);
   root.replaceChildren(
     el('span', { class: 'meter__label', 'aria-hidden': 'true' }, 'Left ',
-      el('strong', { text: String(MAX_GUESSES - used) })),
+      el('strong', { text: String(max - used) })),
     el('span', { class: 'balls', 'aria-hidden': 'true' },
-      Array.from({ length: MAX_GUESSES }, (_, i) => el('i', { class: `ball${i < used ? ' ball--spent' : ''}` }))),
+      Array.from({ length: max }, (_, i) => el('i', { class: `ball${i < used ? ' ball--spent' : ''}` }))),
   );
 }
 
 /**
- * Hint buttons (hidden once used) plus the revealed hints themselves.
+ * Hint buttons (hidden once used) plus the revealed hints themselves, in unlock order.
+ * Hard-mode games show a "Hard mode" note instead.
  * @param {HTMLElement} buttonsRoot
  * @param {HTMLElement} revealRoot
  * @param {import('../game/state.js').Game} game
@@ -35,6 +36,15 @@ export function renderMeter(root, game) {
 export function renderHints(buttonsRoot, revealRoot, game, target, onHint) {
   const finished = game.status !== 'playing';
   const unlocked = getUnlockedHints(game);
+
+  if (!hintsAllowed(game)) {
+    buttonsRoot.replaceChildren(el('span', { class: 'hard-note', title: 'Hard mode: no hints' },
+      el('span', { class: 'hard-note__badge', text: 'Hard mode' }),
+      el('span', { class: 'hard-note__text', text: 'no hints' })));
+    revealRoot.hidden = true;
+    revealRoot.replaceChildren();
+    return;
+  }
 
   const buttons = finished ? [] : HINT_IDS
     .filter((hint) => !game.hintsUsed.includes(hint))
@@ -54,7 +64,7 @@ export function renderHints(buttonsRoot, revealRoot, game, target, onHint) {
     });
   buttonsRoot.replaceChildren(...buttons);
 
-  const shown = finished ? [] : game.hintsUsed;
+  const shown = finished ? [] : HINT_IDS.filter((hint) => game.hintsUsed.includes(hint));
   revealRoot.hidden = shown.length === 0;
   revealRoot.replaceChildren(...shown.map((hint) => (hint === 'silhouette'
     ? el('figure', { class: 'hint-card hint-card--silhouette' },

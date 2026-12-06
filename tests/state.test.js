@@ -2,6 +2,7 @@ import { test, assert, assertEqual } from './runner.js';
 import {
   createDailyGame, createPracticeGame, restoreDailyGame, restorePracticeGame, applyGuess,
   useHint, getUnlockedHints, guessesUntilHint, shouldRollOver, serializeGame, isFinished,
+  getMaxGuesses, hintsAllowed, canChangeHard, applyHardSetting, restoreSettings, HINT_IDS,
 } from '../src/game/state.js';
 import { getDailyPokemonId } from '../src/game/daily.js';
 
@@ -45,18 +46,87 @@ test('state: practice target avoids excludeId', () => {
   assert(createPracticeGame({ excludeId: 1, random }).targetId !== 1);
 });
 
-test('state: hints unlock after 4 and 6 wrong guesses', () => {
+test('state: category unlocks after 5 wrong guesses, silhouette after 7', () => {
+  assertEqual(HINT_IDS, ['genus', 'silhouette'], 'category comes first');
   const base = createDailyGame(7);
-  const after3 = play(base, wrongIds(base, 3));
-  assertEqual(getUnlockedHints(after3), []);
-  assertEqual(useHint(after3, 'silhouette'), after3, 'locked hint is a no-op');
-  assertEqual(guessesUntilHint(after3, 'silhouette'), 1);
   const after4 = play(base, wrongIds(base, 4));
-  assertEqual(getUnlockedHints(after4), ['silhouette']);
-  const after6 = play(base, wrongIds(base, 6));
-  assertEqual(getUnlockedHints(after6), ['silhouette', 'genus']);
-  const used = useHint(useHint(after6, 'genus'), 'genus');
+  assertEqual(getUnlockedHints(after4), []);
+  assertEqual(useHint(after4, 'genus'), after4, 'locked hint is a no-op');
+  assertEqual(guessesUntilHint(after4, 'genus'), 1);
+  assertEqual(guessesUntilHint(after4, 'silhouette'), 3);
+  const after5 = play(base, wrongIds(base, 5));
+  assertEqual(getUnlockedHints(after5), ['genus']);
+  assertEqual(useHint(after5, 'silhouette'), after5, 'silhouette still locked');
+  const after7 = play(base, wrongIds(base, 7));
+  assertEqual(after7.status, 'playing', 'silhouette is a last-guess lifeline');
+  assertEqual(getUnlockedHints(after7), ['genus', 'silhouette']);
+  const used = useHint(useHint(after7, 'genus'), 'genus');
   assertEqual(used.hintsUsed, ['genus']);
+});
+
+test('state: hard daily allows 6 guesses; practice and normal daily unchanged', () => {
+  const hard = createDailyGame(5, { hard: true });
+  assertEqual(hard.hard, true);
+  assertEqual(getMaxGuesses(hard), 6);
+  assertEqual(getMaxGuesses(createDailyGame(5)), 8);
+  assertEqual(getMaxGuesses(createPracticeGame({ random: () => 0.5 })), Infinity);
+  const after5 = play(hard, wrongIds(hard, 5));
+  assertEqual(after5.status, 'playing');
+  const lost = play(hard, wrongIds(hard, 6));
+  assertEqual(lost.status, 'lost');
+  assertEqual(applyGuess(lost, hard.targetId).error, 'finished');
+  assertEqual(applyGuess(after5, hard.targetId).game.status, 'won');
+});
+
+test('state: hints are blocked on hard', () => {
+  const hard = createDailyGame(9, { hard: true });
+  assert(!hintsAllowed(hard));
+  assert(hintsAllowed(createDailyGame(9)));
+  const after5 = play(hard, wrongIds(hard, 5));
+  assertEqual(getUnlockedHints(after5), []);
+  assertEqual(guessesUntilHint(after5, 'genus'), Infinity);
+  assertEqual(useHint(after5, 'genus'), after5);
+});
+
+test('state: hard toggle only before the first guess or after the game', () => {
+  const fresh = createDailyGame(12);
+  assert(canChangeHard(fresh));
+  const switched = applyHardSetting(fresh, true);
+  assertEqual(switched.hard, true);
+  assertEqual(fresh.hard, false, 'input not mutated');
+  const started = play(switched, wrongIds(switched, 1));
+  assert(!canChangeHard(started));
+  assertEqual(applyHardSetting(started, false), started, 'started game keeps its difficulty');
+  const finished = applyGuess(started, started.targetId).game;
+  assert(canChangeHard(finished));
+  assertEqual(applyHardSetting(finished, false).hard, true, 'finished game keeps its record');
+});
+
+test('state: hard flag survives save/restore; old saves are normal games', () => {
+  const hard = play(createDailyGame(14, { hard: true }), wrongIds(createDailyGame(14), 2));
+  const saved = serializeGame(hard);
+  assertEqual(saved.hard, true);
+  const restored = restoreDailyGame(saved, 14, { hard: false });
+  assertEqual(restored.hard, true, 'started game keeps hard even if the setting is off');
+  assertEqual(getMaxGuesses(restored), 6);
+  const { hard: _omit, ...oldSave } = serializeGame(play(createDailyGame(14), wrongIds(createDailyGame(14), 7)));
+  const old = restoreDailyGame(oldSave, 14, { hard: true });
+  assertEqual(old.hard, false, 'v1 save without hard flag stays normal');
+  assertEqual(old.status, 'playing', '7 guesses is not a loss in a normal game');
+  const oldHints = restoreDailyGame({ ...oldSave, guesses: oldSave.guesses.slice(0, 5), hintsUsed: ['silhouette', 'genus'] }, 14);
+  assertEqual(oldHints.hintsUsed, ['genus'], 'old silhouette before the new threshold is dropped');
+  const unstarted = restoreDailyGame({ day: 14, guesses: [] }, 14, { hard: true });
+  assertEqual(unstarted.hard, true, 'unstarted game follows the setting');
+  assertEqual(restoreDailyGame(null, 15, { hard: true }).hard, true, 'new day follows the setting');
+  const capped = restoreDailyGame({ ...saved, guesses: wrongIds(hard, 9) }, 14);
+  assertEqual(capped.guesses.length, 6);
+  assertEqual(capped.status, 'lost');
+});
+
+test('state: settings restore defaults for old or malformed saves', () => {
+  assertEqual(restoreSettings(undefined), { hard: false });
+  assertEqual(restoreSettings({ hard: 'yes' }), { hard: false });
+  assertEqual(restoreSettings({ hard: true }), { hard: true });
 });
 
 test('state: restore keeps same-day progress and recomputes status', () => {

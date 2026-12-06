@@ -23,3 +23,32 @@ export function createModeSwitch(root, onChange) {
     },
   };
 }
+
+/**
+ * Hard-mode switch (a button with role="switch"). While locked it stays focusable and
+ * uses aria-disabled, so a click can still explain why (via onLockedClick).
+ * @param {HTMLButtonElement} button
+ * @param {{ onToggle: (hard: boolean) => void, onLockedClick: () => void }} handlers
+ */
+export function createHardToggle(button, { onToggle, onLockedClick }) {
+  const note = button.querySelector('[data-hard-note]');
+  let state = { checked: false, locked: false };
+
+  button.addEventListener('click', () => {
+    if (state.locked) onLockedClick();
+    else onToggle(!state.checked);
+  });
+
+  return {
+    /**
+     * @param {{ checked: boolean, locked: boolean, lockedReason?: string }} next
+     */
+    update({ checked, locked, lockedReason = '' }) {
+      state = { checked, locked };
+      button.setAttribute('aria-checked', String(checked));
+      button.setAttribute('aria-disabled', String(locked));
+      button.title = locked ? lockedReason : checked ? 'Hard mode is on: 6 guesses, no hints' : 'Turn on hard mode: 6 guesses, no hints';
+      note.textContent = locked ? lockedReason : '';
+    },
+  };
+}

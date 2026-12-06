@@ -1,4 +1,7 @@
-import { HINT_IDS, applyGuess, createDailyGame, createPracticeGame, isFinished, restoreDailyGame, restorePracticeGame, serializeGame, shouldRollOver, useHint } from './game/state.js';
+import {
+  HINT_IDS, applyGuess, applyHardSetting, canChangeHard, createDailyGame, createPracticeGame, getMaxGuesses, isFinished,
+  restoreDailyGame, restorePracticeGame, restoreSettings, serializeGame, shouldRollOver, useHint,
+} from './game/state.js';
 import { getDayNumber, getPuzzleNumber, msUntilNextDay } from './game/daily.js';
 import { recordResult, restoreStats } from './game/stats.js';
 import { compareGuess } from './game/compare.js';
@@ -11,7 +14,7 @@ import { openDialog, renderHelpExample, setupDialog } from './ui/dialogs.js';
 import { renderStatsDialog } from './ui/stats-view.js';
 import { renderResult } from './ui/result-view.js';
 import { renderEndBanner, renderHints, renderMeter } from './ui/panel.js';
-import { createModeSwitch } from './ui/header.js';
+import { createHardToggle, createModeSwitch } from './ui/header.js';
 import { showToast } from './ui/toast.js';
 import { launchConfetti } from './ui/confetti.js';
 import { shareText } from './ui/share.js';
@@ -40,9 +43,10 @@ const dom = {
 
 /**
  * Dev-only URL hook for screenshots and manual testing; only active on localhost and when `?debug=` is present.
- * Format: `?debug=guesses:4,25,1|target:25|mode:daily|hints:silhouette|open:result`
+ * Format: `?debug=guesses:4,25,1|target:25|mode:daily|hints:genus|hard:1|open:result`
  *   guesses  ids to pre-fill ("answer" = the target)  target  practice answer id
  *   mode     daily|practice                           hints   hints already used
+ *   hard     1 = hard-mode setting on (and a hard daily when mode:daily)
  *   open     help|stats|result                        stats   "demo" fills sample statistics
  *   type     text typed into the search box (shows the suggestion list)
  * Nothing is saved while debugging.
@@ -52,7 +56,8 @@ const debug = IS_LOCAL ? parseDebug(new URLSearchParams(location.search).get('de
 
 const save = debug ? {} : loadSave() ?? {};
 let today = getDayNumber();
-let daily = restoreDailyGame(save.daily, today);
+let settings = restoreSettings(save.settings);
+let daily = restoreDailyGame(save.daily, today, settings);
 let practice = restorePracticeGame(save.practice);
 let stats = restoreStats(save.stats);
 let seenHelp = save.seenHelp === true || Boolean(debug);
@@ -72,12 +77,14 @@ function setCurrentGame(game) {
 
 function persist() {
   if (debug) return;
-  writeSave({ daily: serializeGame(daily), practice: serializeGame(practice), stats, seenHelp });
+  writeSave({ daily: serializeGame(daily), practice: serializeGame(practice), stats, seenHelp, settings });
 }
 
 /* ---------- Rendering ---------- */
 
 const modeSwitch = createModeSwitch($('mode-switch'), switchMode);
+const hardToggle = createHardToggle($('hard-toggle'), { onToggle: setHard, onLockedClick: explainHardLock });
+const HARD_LOCKED = 'Finish today\'s daily to change hard mode';
 
 function boardRows(game) {
   const target = getPokemonById(game.targetId);
@@ -94,6 +101,7 @@ function render({ animateLatest = false } = {}) {
 
   document.body.dataset.mode = mode;
   modeSwitch.update({ mode, puzzleNumber: getPuzzleNumber(daily.day), dailyPending: !isFinished(daily) });
+  hardToggle.update({ checked: settings.hard, locked: !canChangeHard(daily), lockedReason: HARD_LOCKED });
   renderMeter(dom.meter, game);
   renderHints(dom.hints, dom.hintReveal, game, target, onHint);
   renderEndBanner(dom.endBanner, { game, target, onOpen: showResult, onNewPractice: newPractice });
@@ -102,7 +110,9 @@ function render({ animateLatest = false } = {}) {
   renderBoard(dom.board, boardRows(game), {
     animateLatest,
     emptyText: mode === 'daily'
-      ? 'A new mystery Pokémon every day. Type a name to make your first guess.'
+      ? (daily.hard
+        ? 'Hard mode: 6 guesses, no hints. Type a name to make your first guess.'
+        : 'A new mystery Pokémon every day. Type a name to make your first guess.')
       : 'Practice round: unlimited guesses. Take a shot!',
   });
   updateCountdowns();
@@ -172,6 +182,21 @@ function onHint(hint) {
   render();
 }
 
+function setHard(hard) {
+  if (!canChangeHard(daily)) return explainHardLock();
+  settings = { ...settings, hard };
+  daily = applyHardSetting(daily, hard);
+  persist();
+  render();
+  if (isFinished(daily)) showToast(`Hard mode ${hard ? 'on' : 'off'} from the next daily`);
+  else if (mode === 'practice') showToast(`Hard mode ${hard ? 'on' : 'off'} for today's daily`);
+  else showToast(hard ? 'Hard mode on: 6 guesses, no hints' : 'Hard mode off');
+}
+
+function explainHardLock() {
+  showToast('Hard mode can only change before your first guess or after today\'s daily ends.', { tone: 'error' });
+}
+
 function newPractice() {
   const previous = practice;
   if (previous.status === 'playing' && previous.guesses.length) {
@@ -220,6 +245,8 @@ function shareDaily() {
     rows: daily.guesses.map((id) => compareGuess(getPokemonById(id), target)),
     won: daily.status === 'won',
     hintsUsed: daily.hintsUsed.length > 0,
+    hard: daily.hard,
+    maxGuesses: getMaxGuesses(daily),
     url: location.origin + location.pathname,
   }));
 }
@@ -252,7 +279,7 @@ function checkRollover() {
   if (now === today && daily.day === today) return;
   today = now;
   if (!shouldRollOver(daily, today) || dom.resultDialog.open) return;
-  daily = createDailyGame(today);
+  daily = createDailyGame(today, settings);
   persist();
   render();
   showToast('A new daily Pokémon has appeared!');
@@ -279,8 +306,10 @@ function parseDebug(raw) {
 
 function applyDebug(options) {
   mode = options.mode === 'daily' ? 'daily' : 'practice';
+  settings = { hard: options.hard === '1' };
+  daily = createDailyGame(today, settings);
   let game = mode === 'daily'
-    ? createDailyGame(today)
+    ? daily
     : { ...createPracticeGame(), targetId: Number(options.target) || createPracticeGame().targetId };
   // "answer" in the guess list stands for the target id, e.g. guesses:4,7,answer
   const ids = (options.guesses ?? '').split(',').filter(Boolean)

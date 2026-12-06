@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Difficulty simulation - Guess the Pokémon</title>
+<style>
+  :root { color-scheme: light dark; --bg:#fff; --fg:#1b1f24; --muted:#666e78; --line:#d8dce1; --good:#2f7dd1; --bad:#e08a1e; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14171a; --fg:#e8eaed; --muted:#9aa3ad; --line:#2c3238; --good:#5aa2f0; --bad:#f0a444; } }
+  body { font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--fg); max-width:60rem; margin:2rem auto; padding:0 1rem; }
+  h1 { font-size:1.4rem; margin:0 0 .25rem; }
+  p { color:var(--muted); margin:.4rem 0; }
+  button { font:inherit; padding:.35rem .9rem; border:1px solid var(--line); border-radius:6px; background:transparent; color:inherit; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  table { border-collapse:collapse; width:100%; margin-top:1rem; }
+  th, td { text-align:right; padding:.4rem .6rem; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; }
+  th:first-child, td:first-child, th:nth-child(2), td:nth-child(2), th:last-child, td:last-child { text-align:left; }
+  th { font-size:.8rem; font-weight:600; color:var(--muted); }
+  tr.group td { border-top:2px solid var(--line); }
+  .bar { display:flex; height:.9rem; min-width:10rem; border-radius:3px; overflow:hidden; background:var(--line); }
+  .bar span { display:block; }
+  .legend { display:flex; gap:1rem; font-size:.8rem; color:var(--muted); margin-top:.5rem; }
+  .legend i { display:inline-block; width:.8em; height:.8em; border-radius:2px; margin-right:.3em; vertical-align:-1px; }
+  code { font-size:.9em; }
+</style>
+</head>
+<body>
+<h1>Difficulty simulation</h1>
+<p>Solver bots play every Pokémon as the target, using the game's real <code>compareGuess</code>, under different feedback rules.</p>
+<p><strong>Caveat:</strong> the bots know every Pokémon's stats perfectly; humans do not. The numbers measure how <em>informative</em> the feedback is, an upper bound on how easy the game can be, not how hard it is for a person.</p>
+<p><button id="run">Run</button> <span id="status"></span></p>
+<table id="results" hidden>
+  <thead><tr><th>Feedback variant</th><th>Player</th><th>Avg guesses</th><th>Solved in ≤4</th><th>Needs 5+</th><th>Worst case</th><th>Distribution</th></tr></thead>
+  <tbody></tbody>
+</table>
+<div class="legend" id="legend" hidden>
+  <span><i style="background:var(--good)"></i>solved in ≤4 (shades: 1 to 4 guesses)</span>
+  <span><i style="background:var(--bad)"></i>5+ guesses (shades: 5 to 8+)</span>
+</div>
+<p id="hints"></p>
+
+<script type="module">
+/*
+ * Method
+ * ------
+ * For each feedback variant we precompute K[g][t], the feedback key shown when
+ * guessing g against target t (151x151). A bot's state is the set of candidate
+ * targets still consistent with all feedback so far; guessing g splits it by K[g][.].
+ *
+ *   expert: greedy; guess the Pokémon that minimises the expected remaining
+ *           candidates (sum of squared partition sizes / n), preferring a guess
+ *           that is itself still a candidate. Deterministic, one game per target.
+ *   casual: guess a uniformly random consistent candidate. 30 games per target,
+ *           with a seeded RNG so results are reproducible.
+ *
+ * Variants change only how much of the real feedback the bots may see.
+ */
+import * as config from '../src/config.js';
+import { compareGuess } from '../src/game/compare.js';
+import { POKEMON } from '../src/data/pokemon.js';
+
+// Read config defensively; it may gain or lose exports.
+const MAX_GUESSES = Number.isInteger(config.MAX_GUESSES) ? config.MAX_GUESSES : 8;
+const HINTS = (config.HINT_THRESHOLDS && typeof config.HINT_THRESHOLDS === 'object') ? config.HINT_THRESHOLDS : {};
+const EASY_LIMIT = 4;          // "solved quickly" cut-off used in the table
+const CASUAL_RUNS = 30;
+const SEED = 12345;
+const N = POKEMON.length;
+
+const bucket = id => id <= 50 ? 0 : id <= 100 ? 1 : 2;
+const sym = c => c.status + (c.direction ?? '');
+const VARIANTS = {
+  current:       { label: 'Current feedback', key: (g, t, c) => c.map(sym).join('|') },
+  dexNoArrow:    { label: 'Dex # without arrow', key: (g, t, c) => c.map(x => x.key === 'dex' ? x.status : sym(x)).join('|') },
+  dexRange:      { label: 'Dex # as 50-wide range', key: (g, t, c) => c.slice(0, 6).map(sym).join('|') + '|' + (bucket(g.id) === bucket(t.id)) + (g.id === t.id) },
+  noDex:         { label: 'No Dex # column', key: (g, t, c) => c.slice(0, 6).map(sym).join('|') + (g.id === t.id) },
+  noArrowsAtAll: { label: 'No arrows at all', key: (g, t, c) => c.map(x => x.status).join('|') + (g.id === t.id) },
+};
+
+// Seeded LCG (same constants as the prototype) so runs are reproducible.
+function makeRng(seed) {
+  let s = seed;
+  return () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648;
+}
+
+const tick = () => new Promise(r => setTimeout(r, 0)); // keep the page responsive
+
+async function simulateVariant(variant, rnd, onProgress) {
+  const { key } = variant;
+  const K = POKEMON.map(g => POKEMON.map(t => key(g, t, compareGuess(g, t))));
+  const all = [...Array(N).keys()];
+
+  // Sum of squared partition sizes: lower means the guess splits candidates more evenly.
+  const score = (g, cand) => {
+    const counts = new Map();
+    for (const t of cand) counts.set(K[g][t], (counts.get(K[g][t]) || 0) + 1);
+    let sum = 0;
+    for (const v of counts.values()) sum += v * v;
+    return sum - (cand.includes(g) ? 0.5 : 0);
+  };
+  const expertPick = cand => {
+    if (cand.length <= 2) return cand[0];
+    let best = -1, bestScore = Infinity;
+    for (let g = 0; g < N; g++) { const s = score(g, cand); if (s < bestScore) { bestScore = s; best = g; } }
+    return best;
+  };
+  const casualPick = cand => cand[Math.floor(rnd() * cand.length)];
+
+  const play = (target, pick) => {
+    let cand = all, n = 0;
+    for (;;) {
+      n++;
+      const g = pick(cand);
+      if (g === target) return n;
+      cand = cand.filter(t => K[g][t] === K[g][target]);
+    }
+  };
+
+  const expert = [], casual = [];
+  for (let t = 0; t < N; t++) {
+    expert.push(play(t, expertPick));
+    for (let r = 0; r < CASUAL_RUNS; r++) casual.push(play(t, casualPick));
+    if (t % 10 === 0) { onProgress(t / N); await tick(); }
+  }
+  return { expert, casual };
+}
+
+function summarise(games) {
+  const dist = Array(MAX_GUESSES + 1).fill(0); // index = guesses, last bucket = MAX_GUESSES or more
+  for (const n of games) dist[Math.min(n, MAX_GUESSES)]++;
+  const total = games.length;
+  return {
+    avg: games.reduce((a, b) => a + b, 0) / total,
+    easy: games.filter(n => n <= EASY_LIMIT).length / total,
+    hard: games.filter(n => n > EASY_LIMIT).length / total,
+    worst: Math.max(...games),
+    dist: dist.map(c => c / total),
+  };
+}
+
+// Shade i of `count` between light and full opacity of a base colour.
+const shade = (color, i, count) => `color-mix(in srgb, ${color} ${Math.round(45 + 55 * i / Math.max(1, count - 1))}%, transparent)`;
+function barHtml(dist) {
+  const label = i => i === MAX_GUESSES ? `${i}+` : i;
+  return '<div class="bar">' + dist.map((p, n) => {
+    if (n === 0 || p === 0) return '';
+    const color = n <= EASY_LIMIT ? 'var(--good)' : 'var(--bad)';
+    const idx = n <= EASY_LIMIT ? n - 1 : n - EASY_LIMIT - 1;
+    const cnt = n <= EASY_LIMIT ? EASY_LIMIT : MAX_GUESSES - EASY_LIMIT;
+    return `<span style="width:${p * 100}%;background:${shade(color, idx, cnt)}" title="${label(n)} guesses: ${(p * 100).toFixed(1)}%"></span>`;
+  }).join('') + '</div>';
+}
+
+const pct = x => (x * 100).toFixed(0) + '%';
+function addRows(tbody, variant, results) {
+  [['Expert', results.expert], ['Casual', results.casual]].forEach(([player, games], i) => {
+    const s = summarise(games);
+    const tr = document.createElement('tr');
+    if (i === 0) tr.className = 'group';
+    tr.innerHTML = `<td>${i === 0 ? variant.label : ''}</td><td>${player}</td><td>${s.avg.toFixed(2)}</td>` +
+      `<td>${pct(s.easy)}</td><td>${pct(s.hard)}</td><td>${s.worst}</td><td>${barHtml(s.dist)}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+async function run() {
+  const btn = document.getElementById('run'), status = document.getElementById('status');
+  const table = document.getElementById('results'), tbody = table.querySelector('tbody');
+  btn.disabled = true; tbody.innerHTML = ''; table.hidden = false;
+  const rnd = makeRng(SEED);
+  const entries = Object.values(VARIANTS);
+  for (let i = 0; i < entries.length; i++) {
+    const v = entries[i];
+    const result = await simulateVariant(v, rnd, p => { status.textContent = `Simulating "${v.label}" (${i + 1}/${entries.length}, ${Math.round(p * 100)}%)...`; });
+    addRows(tbody, v, result);
+  }
+  document.getElementById('legend').hidden = false;
+  const hints = Object.entries(HINTS).map(([k, n]) => `${k} after ${n} wrong guesses`).join(', ');
+  document.getElementById('hints').textContent =
+    `Config: ${MAX_GUESSES} guesses` + (hints ? `; hints: ${hints}` : '') +
+    `. Expert = greedy optimal solver (${N} games); casual = random consistent guesses (${N * CASUAL_RUNS} games). Seed ${SEED}.`;
+  status.textContent = 'Done.';
+  btn.disabled = false;
+  document.body.dataset.done = '1';
+}
+
+document.getElementById('run').addEventListener('click', run);
+run();
+</script>
+</body>
+</html>

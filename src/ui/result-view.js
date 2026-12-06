@@ -1,4 +1,4 @@
-import { MAX_GUESSES } from '../config.js';
+import { getMaxGuesses } from '../game/state.js';
 import { el, sprite } from './dom.js';
 import { capitalize, formatDex } from './format.js';
 import { renderStatSummary } from './stats-view.js';
@@ -7,7 +7,7 @@ function summaryText(game) {
   const n = game.guesses.length;
   const hint = game.hintsUsed.length ? ' with a hint' : '';
   if (game.status === 'lost') return `Out of guesses. A new Pokémon appears tomorrow.`;
-  if (game.mode === 'daily') return `Caught in ${n} of ${MAX_GUESSES} guesses${hint}.`;
+  if (game.mode === 'daily') return `Caught in ${n} of ${getMaxGuesses(game)} guesses${game.hard ? ' on hard mode' : hint}.`;
   return `Caught in ${n} ${n === 1 ? 'guess' : 'guesses'}${hint}.`;
 }
 
@@ -31,7 +31,7 @@ export function renderResult(container, { game, target, puzzleNumber, stats, tod
     sprite(target.id, { className: 'result__sprite', alt: target.name, size: 192 }));
 
   const identity = el('div', { class: 'result__identity' },
-    el('p', { class: 'result__kicker', text: isDaily ? `Daily #${puzzleNumber}` : 'Practice' }),
+    el('p', { class: 'result__kicker', text: isDaily ? `Daily #${puzzleNumber}${game.hard ? ' · Hard' : ''}` : 'Practice' }),
     el('h2', { class: 'result__title', id: 'result-title', text: won ? 'Gotcha!' : 'It got away…' }),
     el('p', { class: 'result__name' },
       el('span', { text: target.name }),

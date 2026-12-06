@@ -10,7 +10,8 @@ A daily Wordle-style guessing game for the original 151 Pokémon, built with van
 
 - **Daily puzzle**: 8 guesses, same Pokémon for everyone on the same local date, no repeats within 151 days.
 - **Practice mode**: unlimited guesses against a random Pokémon, tracked separately from daily stats.
-- **Hints**: a silhouette after 4 wrong guesses, the species genus after 6.
+- **Hints**: the Pokémon's category after 5 wrong guesses, its silhouette after 7.
+- **Hard mode** (optional): 6 guesses and no hints.
 - **Stats and streaks**: win distribution, current and max streak, countdown to the next daily.
 - **Shareable results** as emoji squares, via the native share sheet or the clipboard.
 - **Accessible**: colorblind-safe symbols, keyboard-navigable search combobox, ARIA live announcements, reduced-motion support, light and dark mode.
@@ -30,6 +31,12 @@ Guess the mystery Pokémon. Each guess reveals eight columns:
 | Dex # | exact | within 10 | further away |
 
 Height, Weight and Dex # show an arrow when not exact: ↑ means the target is higher, ↓ lower. A missing second type counts as "None" (None vs None is green).
+
+## Difficulty tuning
+
+`scripts/simulate.html` plays every Pokémon as the target with solver bots (a greedy "expert" and a random-consistent "casual" player) against the real `compareGuess`, across several feedback variants. A seeded RNG keeps results reproducible. Serve the repo root (see below) and open <http://localhost:8000/scripts/simulate.html>.
+
+The feedback is very informative: a perfect-knowledge solver needs about 2.4 guesses on average (casual 2.7; with no arrows at all, 2.7 and 3.0). The bots know every stat, which humans don't, so this is an upper bound on ease. Difficulty therefore comes from player knowledge, and the hints were tuned accordingly: category after 5 wrong guesses, silhouette after 7, plus an optional Hard mode with 6 guesses and no hints.
 
 ## Tech choices
 
@@ -66,6 +73,7 @@ src/
   ui/            DOM-only modules
   data/pokemon.js  generated data
 scripts/build_data.py
+scripts/simulate.html  difficulty simulation (solver bots)
 images/pokemon/  sprites by Dex number
 tests/           in-browser tests
 ```

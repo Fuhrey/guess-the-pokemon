@@ -21,8 +21,14 @@ export const DAILY_SEED = 0x6b7a1151;
 /** Guesses allowed in daily mode. Practice mode is unlimited. */
 export const MAX_GUESSES = 8;
 
-/** Wrong guesses needed before each hint unlocks. */
-export const HINT_THRESHOLDS = Object.freeze({ silhouette: 4, genus: 6 });
+/** Guesses allowed in a hard-mode daily (no hints either). */
+export const HARD_MAX_GUESSES = 6;
+
+/**
+ * Wrong guesses needed before each hint unlocks. Key order is the unlock (and display) order.
+ * The silhouette nearly gives the answer away, so it is a last-guess lifeline.
+ */
+export const HINT_THRESHOLDS = Object.freeze({ genus: 5, silhouette: 7 });
 
 /** Relative distance to the target (0.25 = 25%) that still counts as "close" for height/weight. */
 export const CLOSE_RATIO = 0.25;
