@@ -35,3 +35,5 @@ var/
 .Trashes
 ehthumbs.db
 Thumbs.db 
+# PokéAPI response cache (scripts/build_data.py)
+.pokeapi-cache/

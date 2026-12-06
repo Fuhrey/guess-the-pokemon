@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Running tests…</title>
+  <style>
+    body { font: 14px/1.5 system-ui, sans-serif; margin: 16px; background: #fff; color: #111; }
+    #summary { font-weight: 700; }
+    .pass { color: #176c2f; }
+    .fail { color: #b3261e; font-weight: 600; }
+    ul { list-style: none; padding: 0; }
+  </style>
+</head>
+<body>
+  <h1>Guess the Pokémon — unit tests</h1>
+  <p id="summary">Running…</p>
+  <p id="env"></p>
+  <ul id="results"></ul>
+  <script type="module">
+    import { run } from './runner.js';
+    import './data.test.js';
+    import './compare.test.js';
+    import './daily.test.js';
+    import './state.test.js';
+    import './stats.test.js';
+    import './search.test.js';
+    import './share.test.js';
+    import './storage.test.js';
+
+    document.getElementById('env').textContent =
+      `Time zone: ${Intl.DateTimeFormat().resolvedOptions().timeZone}`;
+    run().catch((error) => {
+      document.getElementById('summary').textContent = `RUNNER ERROR: ${error.message}`;
+      document.title = 'RUNNER ERROR';
+    });
+  </script>
+</body>
+</html>

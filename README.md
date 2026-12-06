@@ -1,79 +1,83 @@
-# Pokémon Guessing Game
+# Guess the Pokémon
 
-A Wordle-like game where players try to guess the daily Pokémon based on various attributes like type, height, weight, and more.
+A daily Wordle-style guessing game for the original 151 Pokémon, built with vanilla JavaScript and no build step.
+
+![Screenshot of the game](docs/screenshot.png)
+
+*(Screenshot to be added at `docs/screenshot.png`.)*
 
 ## Features
 
-- Daily unique Pokémon to guess
-- Six attempts to guess correctly
-- Feedback on each guess with color-coded hints
-- Attribute comparisons (type, Pokédex number, classification, height, weight)
-- Share your results with friends
-- Statistics tracking
-- Mobile-responsive design
-- Beautiful retro-style Pokémon interface
+- **Daily puzzle**: 8 guesses, same Pokémon for everyone on the same local date, no repeats within 151 days.
+- **Practice mode**: unlimited guesses against a random Pokémon, tracked separately from daily stats.
+- **Hints**: a silhouette after 4 wrong guesses, the species genus after 6.
+- **Stats and streaks**: win distribution, current and max streak, countdown to the next daily.
+- **Shareable results** as emoji squares, via the native share sheet or the clipboard.
+- **Accessible**: colorblind-safe symbols, keyboard-navigable search combobox, ARIA live announcements, reduced-motion support, light and dark mode.
+- **Mobile-first**: works down to 360px wide. Progress is saved in `localStorage`.
 
-## Technologies Used
+## How to play
 
-- HTML5
-- CSS3 (with CSS Variables and Grid)
-- Vanilla JavaScript
-- Python (for data conversion)
+Guess the mystery Pokémon. Each guess reveals eight columns:
 
-## Setup
+| Column | Green (✓) | Yellow (≈) | Grey |
+| --- | --- | --- | --- |
+| Pokémon | sprite and name | | |
+| Type 1 / Type 2 | same slot matches | matches the target's other slot | no match |
+| Stage | same evolution stage (Gen 1 only) | | different |
+| Color | same species color | | different |
+| Height / Weight | equal | within 25% | further away |
+| Dex # | exact | within 10 | further away |
 
-1. Clone the repository:
-```bash
-git clone https://github.com/YOUR_USERNAME/pokemon-guessing-game.git
-cd pokemon-guessing-game
+Height, Weight and Dex # show an arrow when not exact: ↑ means the target is higher, ↓ lower. A missing second type counts as "None" (None vs None is green).
+
+## Tech choices
+
+- Vanilla JavaScript with native ES modules. No build step, no dependencies.
+- Pure game logic (`compare`, `daily`, `state`, `stats`, `share`, `search`) is separated from the DOM code in `src/ui/`, which keeps it easy to test.
+- A tiny in-browser test runner needs no tooling.
+- Data is generated from PokéAPI by `scripts/build_data.py` (standard library only) and committed.
+- All paths are relative, so the site works under a sub-path.
+
+## Run locally
+
+```sh
+python3 -m http.server 8000
 ```
 
-2. If you want to update the Pokémon data:
-   - Update the `pokemon.csv` file
-   - Run the Python converter:
-   ```bash
-   cd helpers/converters
-   python convert_pokemon.py
-   ```
-   - The new `pokemon-data.js` will be generated
+Open <http://localhost:8000>. Tests run in the browser at <http://localhost:8000/tests/>.
 
-3. Open `index.html` in your browser or serve it using a local server.
+## Deploy
 
-## Project Structure
+**GitHub Pages**: Settings → Pages → deploy from branch `main` / root. `.nojekyll` is included.
+
+**Netlify**: drag and drop the folder, or connect the repo. No build command; publish directory is the repo root.
+
+## Project structure
 
 ```
-pokemon-guessing-game/
-├── index.html
-├── styles.css
-├── script.js
-├── pokemon-data.js
-├── README.md
-├── data/
-│   └── pokemon.csv
-└── helpers/
-    └── converters/
-        └── convert_pokemon.py
+index.html  404.html  favicon.svg  og-image.png  .nojekyll
+css/styles.css
+src/
+  main.js        bootstrap, wires UI to game
+  config.js      epoch, max guesses, hint thresholds
+  storage.js     versioned localStorage with fallback
+  game/          pure logic: compare, daily, state, stats, share, search
+  ui/            DOM-only modules
+  data/pokemon.js  generated data
+scripts/build_data.py
+images/pokemon/  sprites by Dex number
+tests/           in-browser tests
 ```
 
-## How to Play
+## Data and credits
 
-1. You have 6 attempts to guess the daily Pokémon
-2. After each guess, you'll get feedback:
-   - 🟩 Green: Exact match
-   - 🟨 Yellow: Close match
-   - 🟥 Red: Wrong match
-   - ↑/↓ Arrows indicate if the value is higher/lower
+Pokémon data comes from [PokéAPI](https://pokeapi.co/). Regenerate it with `python3 scripts/build_data.py`.
 
-## Contributing
+## Disclaimer
 
-Feel free to submit issues and enhancement requests!
+Fan project, not affiliated with Nintendo, Game Freak, Creatures or The Pokémon Company. Pokémon and Pokémon character names are trademarks of Nintendo.
 
 ## License
 
-This project is licensed under the MIT License - see the LICENSE file for details.
-
-## Credits
-
-- Pokémon data sourced from public Pokémon databases
-- Icons from Font Awesome
-- Font: Press Start 2P from Google Fonts 
+MIT, see [LICENSE](LICENSE).
