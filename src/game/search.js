@@ -42,8 +42,8 @@ export function findPokemonByName(input) {
 }
 
 /**
- * Suggestions for a search query: prefix matches first, then substring matches,
- * each group in Pokédex order. Excluded ids (already guessed) are left out.
+ * Suggestions for a search query: an exact name match first (so typing "mew" and pressing
+ * Enter picks Mew, not Mewtwo), then prefix matches, then substring matches, each group in Pokédex order. Excluded ids (already guessed) are left out.
  * @param {string} query
  * @param {Iterable<number>} [excludeIds=[]]
  * @param {number} [limit=SEARCH_LIMIT]
@@ -53,13 +53,15 @@ export function searchPokemon(query, excludeIds = [], limit = SEARCH_LIMIT) {
   const q = normalize(query);
   if (!q) return [];
   const excluded = new Set(excludeIds);
+  const exact = [];
   const prefix = [];
   const substring = [];
   for (const pokemon of POKEMON) {
     if (excluded.has(pokemon.id)) continue;
     const keys = SEARCH_KEYS.get(pokemon.id);
-    if (keys.some((k) => k.startsWith(q))) prefix.push(pokemon);
+    if (keys.includes(q)) exact.push(pokemon);
+    else if (keys.some((k) => k.startsWith(q))) prefix.push(pokemon);
     else if (keys.some((k) => k.includes(q))) substring.push(pokemon);
   }
-  return [...prefix, ...substring].slice(0, limit);
+  return [...exact, ...prefix, ...substring].slice(0, limit);
 }

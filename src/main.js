@@ -39,7 +39,7 @@ const dom = {
 /* ---------- State ---------- */
 
 /**
- * Dev-only URL hook for screenshots and manual testing; ignored unless `?debug=` is present.
+ * Dev-only URL hook for screenshots and manual testing; only active on localhost and when `?debug=` is present.
  * Format: `?debug=guesses:4,25,1|target:25|mode:daily|hints:silhouette|open:result`
  *   guesses  ids to pre-fill ("answer" = the target)  target  practice answer id
  *   mode     daily|practice                           hints   hints already used
@@ -47,7 +47,8 @@ const dom = {
  *   type     text typed into the search box (shows the suggestion list)
  * Nothing is saved while debugging.
  */
-const debug = parseDebug(new URLSearchParams(location.search).get('debug'));
+const IS_LOCAL = ['localhost', '127.0.0.1', ''].includes(location.hostname);
+const debug = IS_LOCAL ? parseDebug(new URLSearchParams(location.search).get('debug')) : null;
 
 const save = debug ? {} : loadSave() ?? {};
 let today = getDayNumber();
@@ -146,6 +147,7 @@ function onGuess(id) {
 
   if (isFinished(game)) {
     setTimeout(() => {
+      if (currentGame() !== game) return; // player switched mode or started a new round meanwhile
       if (game.status === 'won') launchConfetti();
       showResult();
     }, revealDuration() + 250);

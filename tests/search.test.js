@@ -21,8 +21,7 @@ test('search: prefix matches come before substring matches', () => {
   const result = names(searchPokemon('chu'));
   assert(result.includes('Pikachu') && result.includes('Raichu'), 'substring matches');
   const mew = names(searchPokemon('mew'));
-  assertEqual(mew[0], 'Mewtwo', 'Pokédex order within prefix group');
-  assertEqual(mew.slice(0, 2), ['Mewtwo', 'Mew']);
+  assertEqual(mew.slice(0, 2), ['Mew', 'Mewtwo'], 'exact name ranks first so Enter picks it');
 });
 
 test('search: substring hits rank after prefix hits', () => {
